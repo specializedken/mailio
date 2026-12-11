@@ -29,4 +29,5 @@ foreach(file ${TEST_FILES})
     make_test("${file}")
 endforeach()
 
+target_link_libraries("test_starttls" PRIVATE "Threads::Threads")
 target_link_libraries("test_dialog" PRIVATE "Threads::Threads")

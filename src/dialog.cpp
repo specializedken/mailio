@@ -270,6 +270,11 @@ dialog_ssl::dialog_ssl(const string& hostname, unsigned port, milliseconds timeo
 dialog_ssl::dialog_ssl(const dialog& other, const ssl_options_t& options) : dialog(other), context_(make_shared<context>(options.method)),
     ssl_socket_(make_shared<boost::asio::ssl::stream<tcp::socket&>>(*socket_, *context_))
 {
+    // Bytes still in the plain text buffer were sent before the handshake, so they cannot be trusted as if they came over TLS. A server (or a man in
+    // the middle) could use them to inject responses to the commands sent after the switch, e.g. after STARTTLS.
+    if (strmbuf_->size() != 0)
+        throw dialog_error("Switching to SSL failed.", "unexpected data after STARTTLS");
+
     try
     {
         ssl_socket_->set_verify_mode(options.verify_mode);
