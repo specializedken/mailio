@@ -13,8 +13,12 @@ copy at http://www.freebsd.org/copyright/freebsd-license.html.
 
 #include <string>
 #include <algorithm>
+#include <boost/version.hpp>
 #include <boost/algorithm/string/trim.hpp>
 #include <boost/algorithm/string/classification.hpp>
+#include <boost/asio/ip/address.hpp>
+#include <openssl/err.h>
+#include <openssl/ssl.h>
 #include <mailio/dialog.hpp>
 
 
@@ -267,12 +271,61 @@ dialog_ssl::dialog_ssl(const string& hostname, unsigned port, milliseconds timeo
 }
 
 
-dialog_ssl::dialog_ssl(const dialog& other, const ssl_options_t& options) : dialog(other), context_(make_shared<context>(options.method)),
+namespace
+{
+
+
+/**
+Creating the SSL context, with the options and the trusted authorities set.
+
+They have to be set before the SSL stream is created, because the stream takes a copy of the context options.
+**/
+shared_ptr<context> make_ssl_context(const dialog_ssl::ssl_options_t& options)
+{
+    auto ctx = make_shared<context>(options.method);
+    try
+    {
+        if (options.context_options != 0)
+            ctx->set_options(options.context_options);
+        if (options.verify_mode & boost::asio::ssl::verify_peer)
+        {
+            if (options.ca_file.empty())
+                ctx->set_default_verify_paths();
+            else
+                ctx->load_verify_file(options.ca_file);
+        }
+    }
+    catch (const system_error& exc)
+    {
+        throw dialog_error("Switching to SSL failed.", exc.code().message());
+    }
+    return ctx;
+}
+
+
+} // namespace
+
+
+dialog_ssl::dialog_ssl(const dialog& other, const ssl_options_t& options) : dialog(other), context_(make_ssl_context(options)),
     ssl_socket_(make_shared<boost::asio::ssl::stream<tcp::socket&>>(*socket_, *context_))
 {
     try
     {
         ssl_socket_->set_verify_mode(options.verify_mode);
+        if (options.verify_mode & boost::asio::ssl::verify_peer)
+        {
+#if BOOST_VERSION >= 107300
+            ssl_socket_->set_verify_callback(boost::asio::ssl::host_name_verification(hostname_));
+#else
+            // `host_name_verification` came with Boost 1.73, `rfc2818_verification` is the same check.
+            ssl_socket_->set_verify_callback(boost::asio::ssl::rfc2818_verification(hostname_));
+#endif
+            // The server name indication is not sent for an IP address.
+            error_code ip_ec;
+            boost::asio::ip::make_address(hostname_, ip_ec);
+            if (ip_ec && !SSL_set_tlsext_host_name(ssl_socket_->native_handle(), hostname_.c_str()))
+                throw system_error(error_code(static_cast<int>(ERR_get_error()), boost::asio::error::get_ssl_category()));
+        }
         ssl_socket_->handshake(boost::asio::ssl::stream_base::client);
         ssl_ = true;
     }

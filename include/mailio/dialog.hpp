@@ -231,8 +231,25 @@ public:
 
         /**
         Peer verification bitmask supported by Asio.
+
+        When it includes `verify_peer`, the peer certificate chain is verified against the trusted authorities (`ca_file`, or the default verify paths of
+        OpenSSL), the certificate has to match the server hostname (RFC 6125) and the hostname is sent as the TLS server name indication (SNI) unless it
+        is an IP address literal. With `verify_none`, none of that is done.
         **/
         boost::asio::ssl::verify_mode verify_mode;
+
+        /**
+        File with the trusted CA certificates in PEM format, used when `verify_mode` includes `verify_peer`.
+
+        If empty, the default verify paths of OpenSSL are used (`set_default_verify_paths()`). If set, only the certificates of this file are trusted.
+        **/
+        std::string ca_file{};
+
+        /**
+        Options set on the SSL context before the connection is made, as defined by Asio, e.g. `context::no_tlsv1 | context::no_tlsv1_1` to require TLS 1.2
+        or later with the `sslv23` method. Zero sets nothing.
+        **/
+        long context_options{0};
     };
 
     /**
