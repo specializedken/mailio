@@ -273,7 +273,40 @@ dialog_ssl::dialog_ssl(const dialog& other, const ssl_options_t& options) : dial
     try
     {
         ssl_socket_->set_verify_mode(options.verify_mode);
-        ssl_socket_->handshake(boost::asio::ssl::stream_base::client);
+        if (timeout_.count() == 0)
+            ssl_socket_->handshake(boost::asio::ssl::stream_base::client);
+        else
+        {
+            struct SharedState
+            {
+                bool has_handshaken{false};
+                bool handshake_error{false};
+                error_code errc;
+            };
+            auto state = std::make_shared<SharedState>();
+            // The dialog is not owned by a shared pointer yet, so `check_timeout()` cannot be used here.
+            timer_expired_ = false;
+            timer_->expires_after(timeout_);
+            timer_->async_wait([this](const error_code& error)
+                {
+                    if (!error)
+                        timer_expired_ = true;
+                });
+            ssl_socket_->async_handshake(boost::asio::ssl::stream_base::client,
+                [state](const error_code& error)
+                {
+                    if (!error)
+                        state->has_handshaken = true;
+                    else
+                        state->handshake_error = true;
+                    state->errc = error;
+                });
+            wait_async(state->has_handshaken, state->handshake_error, "Switching to SSL timed out.", "Switching to SSL failed.", state->errc);
+            // The timer handler holds a plain `this`: run it now, cancelled, while the dialog is alive, as wait_async() does on failure.
+            timer_->cancel();
+            while (ios_.poll_one())
+                ;
+        }
         ssl_ = true;
     }
     catch (const system_error& exc)
