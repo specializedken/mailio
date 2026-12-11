@@ -352,6 +352,31 @@ public:
     **/
     smtp_error(const char* msg, const std::string& details);
 
+    /**
+    Calling the parent constructor, with the reply code of the server.
+
+    @param msg     Error message.
+    @param details Detailed message.
+    @param code    Three digit reply code of the server.
+    **/
+    smtp_error(const std::string& msg, const std::string& details, int code);
+
+    /**
+    Calling the parent constructor, with the reply code of the server.
+
+    @param msg     Error message.
+    @param details Detailed message.
+    @param code    Three digit reply code of the server.
+    **/
+    smtp_error(const char* msg, const std::string& details, int code);
+
+    /**
+    Reply code of the server which caused the error, e.g. 550 or 451: a 4xx code is a temporary failure, a 5xx code a permanent one (RFC 5321, section 4.2.1).
+
+    @return Reply code, or zero if the error does not come from a server reply (network failure, unparsable reply).
+    **/
+    int code() const noexcept;
+
     smtp_error(const smtp_error&) = default;
 
     smtp_error(smtp_error&&) = default;
@@ -361,6 +386,13 @@ public:
     smtp_error& operator=(const smtp_error&) = default;
 
     smtp_error& operator=(smtp_error&&) = default;
+
+private:
+
+    /**
+    Reply code of the server, zero if there is none.
+    **/
+    int code_;
 };
 
 

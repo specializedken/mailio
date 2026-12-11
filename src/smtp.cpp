@@ -97,7 +97,7 @@ string smtp::submit(const message& msg)
     string line = dlg_->receive();
     tuple<int, bool, string> tokens = parse_line(line);
     if (std::get<1>(tokens) && !positive_completion(std::get<0>(tokens)))
-        throw smtp_error("Mail sender rejection.", std::get<2>(tokens));
+        throw smtp_error("Mail sender rejection.", std::get<2>(tokens), std::get<0>(tokens));
 
     for (const auto& rcpt : msg.recipients().addresses)
     {
@@ -105,7 +105,7 @@ string smtp::submit(const message& msg)
         line = dlg_->receive();
         tokens = parse_line(line);
         if (!positive_completion(std::get<0>(tokens)))
-            throw smtp_error("Mail recipient rejection.", std::get<2>(tokens));
+            throw smtp_error("Mail recipient rejection.", std::get<2>(tokens), std::get<0>(tokens));
     }
 
     for (const auto& rcpt : msg.recipients().groups)
@@ -114,7 +114,7 @@ string smtp::submit(const message& msg)
         line = dlg_->receive();
         tokens = parse_line(line);
         if (!positive_completion(std::get<0>(tokens)))
-            throw smtp_error("Mail group recipient rejection.", std::get<2>(tokens));
+            throw smtp_error("Mail group recipient rejection.", std::get<2>(tokens), std::get<0>(tokens));
     }
 
     for (const auto& rcpt : msg.cc_recipients().addresses)
@@ -123,7 +123,7 @@ string smtp::submit(const message& msg)
         line = dlg_->receive();
         tokens = parse_line(line);
         if (!positive_completion(std::get<0>(tokens)))
-            throw smtp_error("Mail cc recipient rejection.", std::get<2>(tokens));
+            throw smtp_error("Mail cc recipient rejection.", std::get<2>(tokens), std::get<0>(tokens));
     }
 
     for (const auto& rcpt : msg.cc_recipients().groups)
@@ -132,7 +132,7 @@ string smtp::submit(const message& msg)
         line = dlg_->receive();
         tokens = parse_line(line);
         if (!positive_completion(std::get<0>(tokens)))
-            throw smtp_error("Mail group cc recipient rejection.", std::get<2>(tokens));
+            throw smtp_error("Mail group cc recipient rejection.", std::get<2>(tokens), std::get<0>(tokens));
     }
 
     for (const auto& rcpt : msg.bcc_recipients().addresses)
@@ -141,7 +141,7 @@ string smtp::submit(const message& msg)
         line = dlg_->receive();
         tokens = parse_line(line);
         if (!positive_completion(std::get<0>(tokens)))
-            throw smtp_error("Mail bcc recipient rejection.", std::get<2>(tokens));
+            throw smtp_error("Mail bcc recipient rejection.", std::get<2>(tokens), std::get<0>(tokens));
     }
 
     for (const auto& rcpt : msg.bcc_recipients().groups)
@@ -150,14 +150,14 @@ string smtp::submit(const message& msg)
         line = dlg_->receive();
         tokens = parse_line(line);
         if (!positive_completion(std::get<0>(tokens)))
-            throw smtp_error("Mail group bcc recipient rejection.", std::get<2>(tokens));
+            throw smtp_error("Mail group bcc recipient rejection.", std::get<2>(tokens), std::get<0>(tokens));
     }
 
     dlg_->send("DATA");
     line = dlg_->receive();
     tokens = parse_line(line);
     if (!positive_intermediate(std::get<0>(tokens)))
-        throw smtp_error("Mail message rejection.", std::get<2>(tokens));
+        throw smtp_error("Mail message rejection.", std::get<2>(tokens), std::get<0>(tokens));
 
     string msg_str;
     msg.format(msg_str, {/*dot_escape*/true});
@@ -165,7 +165,7 @@ string smtp::submit(const message& msg)
     line = dlg_->receive();
     tokens = parse_line(line);
     if (!positive_completion(std::get<0>(tokens)))
-        throw smtp_error("Mail message rejection.", std::get<2>(tokens));
+        throw smtp_error("Mail message rejection.", std::get<2>(tokens), std::get<0>(tokens));
     return std::get<2>(tokens);
 }
 
@@ -206,7 +206,7 @@ string smtp::connect()
         tokens = parse_line(line);
     }
     if (std::get<0>(tokens) != SERVICE_READY_STATUS)
-        throw smtp_error("Connection rejection.", std::get<2>(tokens));
+        throw smtp_error("Connection rejection.", std::get<2>(tokens), std::get<0>(tokens));
     greeting += std::get<2>(tokens);
     return greeting;
 }
@@ -218,7 +218,7 @@ void smtp::auth_login(const string& username, const string& password)
     string line = dlg_->receive();
     tuple<int, bool, string> tokens = parse_line(line);
     if (std::get<1>(tokens) && !positive_intermediate(std::get<0>(tokens)))
-        throw smtp_error("Authentication rejection.", std::get<2>(tokens));
+        throw smtp_error("Authentication rejection.", std::get<2>(tokens), std::get<0>(tokens));
 
     // TODO: Use static encode from the Base64 codec.
     base64 b64(static_cast<string::size_type>(codec::line_len_policy_t::MANDATORY), static_cast<string::size_type>(codec::line_len_policy_t::MANDATORY));
@@ -228,7 +228,7 @@ void smtp::auth_login(const string& username, const string& password)
     line = dlg_->receive();
     tokens = parse_line(line);
     if (std::get<1>(tokens) && !positive_intermediate(std::get<0>(tokens)))
-        throw smtp_error("Username rejection.", std::get<2>(tokens));
+        throw smtp_error("Username rejection.", std::get<2>(tokens), std::get<0>(tokens));
 
     auto pass_v = b64.encode(password);
     cmd = pass_v.empty() ? "" : pass_v[0];
@@ -236,7 +236,7 @@ void smtp::auth_login(const string& username, const string& password)
     line = dlg_->receive();
     tokens = parse_line(line);
     if (std::get<1>(tokens) && !positive_completion(std::get<0>(tokens)))
-        throw smtp_error("Password rejection.", std::get<2>(tokens));
+        throw smtp_error("Password rejection.", std::get<2>(tokens), std::get<0>(tokens));
 }
 
 
@@ -263,7 +263,7 @@ void smtp::ehlo()
             tokens = parse_line(line);
         }
         if (!positive_completion(std::get<0>(tokens)))
-            throw smtp_error("Initial message rejection.", std::get<2>(tokens));
+            throw smtp_error("Initial message rejection.", std::get<2>(tokens), std::get<0>(tokens));
     }
 }
 
@@ -287,7 +287,7 @@ void smtp::switch_tls()
     string line = dlg_->receive();
     tuple<int, bool, string> tokens = parse_line(line);
     if (std::get<1>(tokens) && std::get<0>(tokens) != SERVICE_READY_STATUS)
-        throw smtp_error("Start tls refused by server.", std::get<2>(tokens));
+        throw smtp_error("Start tls refused by server.", std::get<2>(tokens), std::get<0>(tokens));
 
     dlg_ = dialog_ssl::to_ssl(dlg_, *ssl_options_);
 }
@@ -374,13 +374,29 @@ void smtps::ssl_options(const dialog_ssl::ssl_options_t& options)
 }
 
 
-smtp_error::smtp_error(const string& msg, const string& details) : dialog_error(msg, details)
+smtp_error::smtp_error(const string& msg, const string& details) : dialog_error(msg, details), code_(0)
 {
 }
 
 
-smtp_error::smtp_error(const char* msg, const string& details) : dialog_error(msg, details)
+smtp_error::smtp_error(const char* msg, const string& details) : dialog_error(msg, details), code_(0)
 {
+}
+
+
+smtp_error::smtp_error(const string& msg, const string& details, int code) : dialog_error(msg, details), code_(code)
+{
+}
+
+
+smtp_error::smtp_error(const char* msg, const string& details, int code) : dialog_error(msg, details), code_(code)
+{
+}
+
+
+int smtp_error::code() const noexcept
+{
+    return code_;
 }
 
 

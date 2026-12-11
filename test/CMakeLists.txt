@@ -30,3 +30,4 @@ foreach(file ${TEST_FILES})
 endforeach()
 
 target_link_libraries("test_dialog" PRIVATE "Threads::Threads")
+target_link_libraries("test_smtp_error" PRIVATE "Threads::Threads")
