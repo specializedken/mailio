@@ -47,20 +47,81 @@ vector<string> q_codec::encode(const string& text, const string& charset, codec_
     vector<string> enc_text, text_c;
     string codec_flag;
     if (method == codec_t::BASE64)
-    {
         codec_flag = BASE64_CODEC_STR;
-        base64 b64(line1_policy_ - Q_FLAGS_LEN, lines_policy_ - Q_FLAGS_LEN);
-        text_c = b64.encode(text);
-    }
     else if (method == codec_t::QUOTED_PRINTABLE)
-    {
         codec_flag = QP_CODEC_STR;
-        quoted_printable qp(line1_policy_ - Q_FLAGS_LEN, lines_policy_ - Q_FLAGS_LEN);
-        qp.q_codec_mode(true);
-        text_c = qp.encode(text);
-    }
     else
         throw codec_error("Bad encoding method.");
+
+    // Encoding a text with the given line policies, as a list of lines, each line being the content of an encoded word.
+    auto encode_lines = [method](const string& str, string::size_type line1_policy, string::size_type lines_policy)
+    {
+        if (method == codec_t::BASE64)
+        {
+            base64 b64(line1_policy, lines_policy);
+            return b64.encode(str);
+        }
+        quoted_printable qp(line1_policy, lines_policy);
+        qp.q_codec_mode(true);
+        return qp.encode(str);
+    };
+
+    if (!iequals(charset, CHARSET_UTF8))
+    {
+        // Other charsets are split by bytes, as before: only UTF-8 is known to have the character boundaries.
+        text_c = encode_lines(text, line1_policy_ - Q_FLAGS_LEN, lines_policy_ - Q_FLAGS_LEN);
+    }
+    else
+    {
+        // RFC 2047, section 5: each encoded word has to represent an integral number of characters. The text is split into chunks first, at the
+        // UTF-8 character boundaries, and each chunk is encoded as an encoded word of its own. A chunk is what the line policy would have put
+        // into the next word, shortened to the preceding character boundary, so the words never get longer than before and a text which has no
+        // multibyte characters is split exactly as before.
+
+        // Number of the bytes of the text that a line of the encoded text stands for.
+        auto bytes_in_line = [method](const string& line)
+        {
+            string::size_type count = 0;
+            if (method == codec_t::BASE64)
+            {
+                count = line.size() / 4 * 3;
+                for (auto ch = line.rbegin(); ch != line.rend() && *ch == EQUAL_CHAR && count > 0; ch++)
+                    count--;
+            }
+            else
+            {
+                for (string::size_type i = 0; i < line.size(); count++)
+                    i += (line[i] == EQUAL_CHAR) ? 3 : 1;
+            }
+            return count;
+        };
+
+        const string::size_type no_policy = 1 << 20;
+        string::size_type pos = 0;
+        while (pos < text.size())
+        {
+            string::size_type policy = (text_c.empty() ? line1_policy_ : lines_policy_) - Q_FLAGS_LEN;
+            // A line of the policy size is always filled by this many bytes, so that the first line does not end because the text does.
+            vector<string> first = encode_lines(text.substr(pos, policy + 8), policy, policy);
+            string::size_type chunk_len = first.empty() ? 0 : bytes_in_line(first.at(0));
+            if (chunk_len == 0)
+            {
+                // The policy is too small for anything; keeping the old behaviour for the rest.
+                vector<string> rest = encode_lines(text.substr(pos), policy, lines_policy_ - Q_FLAGS_LEN);
+                text_c.insert(text_c.end(), rest.begin(), rest.end());
+                break;
+            }
+            // Moving the end of the chunk back to the lead byte of the character, which the next chunk then starts with.
+            string::size_type end = chunk_len;
+            while (end > 0 && pos + end < text.size() && (static_cast<unsigned char>(text[pos + end]) & 0xc0) == 0x80 && chunk_len - end < 3)
+                end--;
+            if (end == 0 || (pos + end < text.size() && (static_cast<unsigned char>(text[pos + end]) & 0xc0) == 0x80))
+                end = chunk_len;
+            vector<string> word = encode_lines(text.substr(pos, end), no_policy, no_policy);
+            text_c.insert(text_c.end(), word.begin(), word.end());
+            pos += end;
+        }
+    }
 
     // TODO: Name the magic constant for Q delimiters.
     for (auto s = text_c.begin(); s != text_c.end(); s++)
